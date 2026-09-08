@@ -1,23 +1,49 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { triggerFetchProducts } from './services/api';
 import FetchProductsButton from './components/FetchProductsButton';
 import JobStatus from './components/JobStatus';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
 export default function App() {
   const [storeId, setStoreId] = useState('');
   const [vendor, setVendor] = useState('');
   const [outputTable, setOutputTable] = useState('');
 
+  const [stores, setStores] = useState([]);
+  const [loadingStores, setLoadingStores] = useState(true);
+
   const [submitting, setSubmitting] = useState(false);
   const [currentJob, setCurrentJob] = useState(null);
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
 
+  useEffect(() => {
+    const loadStores = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/stores`);
+
+        if (!response.ok) {
+          throw new Error('Failed to load stores.');
+        }
+
+        const data = await response.json();
+        setStores(data.stores || []);
+      } catch (err) {
+        setError(err.message || 'Failed to load stores.');
+      } finally {
+        setLoadingStores(false);
+      }
+    };
+
+    loadStores();
+  }, []);
+
   const handleFetchProducts = async (e) => {
     e.preventDefault();
 
-    if (!storeId.trim() || !vendor.trim() || !outputTable.trim()) {
-      setError('Please enter store ID, vendor, and output table name.');
+    if (!storeId || !vendor.trim() || !outputTable.trim()) {
+      setError('Please select a store, and enter vendor and output table name.');
       return;
     }
 
@@ -28,7 +54,7 @@ export default function App() {
 
     try {
       const res = await triggerFetchProducts({
-        store_id: storeId.trim(),
+        store_id: storeId,
         vendor: vendor.trim(),
         output_table_name: outputTable.trim(),
       });
@@ -36,16 +62,21 @@ export default function App() {
       setCurrentJob({
         job_id: res.job_id,
         status: res.status || 'COMPLETED',
-        store_id: res.store_id || storeId.trim(),
+        store_id: res.store_id || storeId,
         vendor: res.vendor || vendor.trim(),
-        output_table_name: res.output_table_name || outputTable.trim(),
+        output_table_name:
+          res.output_table_name || outputTable.trim(),
         products_fetched: res.products_fetched ?? 0,
         error_message: res.error_message || null,
       });
 
       if ((res.status || '').toUpperCase() === 'COMPLETED') {
         setSuccessMessage(
-          `Job completed successfully. ${res.products_fetched || 0} rows written to ${res.output_table_name || outputTable.trim()}.`
+          `Job completed successfully. ${
+            res.products_fetched || 0
+          } rows written to ${
+            res.output_table_name || outputTable.trim()
+          }.`
         );
       }
     } catch (err) {
@@ -59,25 +90,45 @@ export default function App() {
     <div className="app-container">
       <header className="app-header">
         <h1>Shopify Product Fetch Dashboard</h1>
-        <p>Enter the store, vendor, and destination table to fetch products.</p>
+        <p>
+          Select the store, enter the vendor, and destination table
+          to fetch products.
+        </p>
       </header>
 
       <main className="app-body">
         {error && <div className="alert alert-error">{error}</div>}
-        {successMessage && <div className="alert alert-success">{successMessage}</div>}
+
+        {successMessage && (
+          <div className="alert alert-success">
+            {successMessage}
+          </div>
+        )}
 
         <form onSubmit={handleFetchProducts}>
           <div className="form-group">
-            <label htmlFor="store-id">Store ID</label>
-            <input
+            <label htmlFor="store-id">Store</label>
+
+            <select
               id="store-id"
-              type="text"
               className="form-control"
               value={storeId}
               onChange={(e) => setStoreId(e.target.value)}
-              disabled={submitting}
-              placeholder="e.g. comfort_furniture"
-            />
+              disabled={submitting || loadingStores}
+            >
+              <option value="">
+                {loadingStores ? 'Loading stores...' : 'Select Store'}
+              </option>
+
+              {stores.map((store) => (
+                <option
+                  key={store.store_id}
+                  value={store.store_id}
+                >
+                  {store.store_name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="form-group">
@@ -109,7 +160,11 @@ export default function App() {
           <FetchProductsButton
             submitting={submitting}
             isPollingActive={false}
-            disabled={!storeId.trim() || !vendor.trim() || !outputTable.trim()}
+            disabled={
+              !storeId ||
+              !vendor.trim() ||
+              !outputTable.trim()
+            }
           />
         </form>
 
