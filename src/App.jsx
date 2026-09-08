@@ -1,165 +1,47 @@
-import React, {
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
-
-import {
-  triggerFetchProducts,
-  getJobStatus,
-} from './services/api';
-
+import React, { useEffect, useState } from 'react';
+import { getStores, triggerFetchProducts } from './services/api';
 import FetchProductsButton from './components/FetchProductsButton';
 import JobStatus from './components/JobStatus';
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL;
-
 export default function App() {
+  const [stores, setStores] = useState([]);
+  const [loadingStores, setLoadingStores] = useState(true);
+
   const [storeId, setStoreId] = useState('');
   const [vendor, setVendor] = useState('');
-  const [outputTable, setOutputTable] =
-    useState('');
+  const [outputTable, setOutputTable] = useState('');
 
-  const [stores, setStores] = useState([]);
-  const [loadingStores, setLoadingStores] =
-    useState(true);
-
-  const [submitting, setSubmitting] =
-    useState(false);
-
-  const [currentJob, setCurrentJob] =
-    useState(null);
-
+  const [submitting, setSubmitting] = useState(false);
+  const [currentJob, setCurrentJob] = useState(null);
   const [error, setError] = useState(null);
-
-  const [successMessage, setSuccessMessage] =
-    useState(null);
-
-  const pollingRef = useRef(null);
+  const [successMessage, setSuccessMessage] = useState(null);
 
   useEffect(() => {
     const loadStores = async () => {
       try {
-        const response = await fetch(
-          `${API_BASE_URL}/stores`
-        );
-
-        if (!response.ok) {
-          throw new Error(
-            'Failed to load stores.'
-          );
-        }
-
-        const data =
-          await response.json();
-
+        const data = await getStores();
         setStores(data.stores || []);
       } catch (err) {
-        setError(
-          err.message ||
-          'Failed to load stores.'
-        );
+        setError(err.message || 'Failed to load stores.');
       } finally {
         setLoadingStores(false);
       }
     };
 
     loadStores();
-
-    return () => {
-      if (pollingRef.current) {
-        clearInterval(
-          pollingRef.current
-        );
-      }
-    };
   }, []);
 
-  const startPolling = (
-    jobId,
-    fallbackOutputTable
-  ) => {
-    if (pollingRef.current) {
-      clearInterval(
-        pollingRef.current
-      );
-    }
-
-    pollingRef.current = setInterval(
-      async () => {
-        try {
-          const job =
-            await getJobStatus(jobId);
-
-          setCurrentJob(job);
-
-          const status =
-            (job.status || '')
-              .toUpperCase();
-
-          if (status === 'COMPLETED') {
-            clearInterval(
-              pollingRef.current
-            );
-
-            pollingRef.current = null;
-
-            setSubmitting(false);
-
-            setSuccessMessage(
-              `Job completed successfully. ${
-                job.products_fetched || 0
-              } rows written to ${
-                job.output_table_name ||
-                fallbackOutputTable
-              }.`
-            );
-          }
-
-          if (status === 'FAILED') {
-            clearInterval(
-              pollingRef.current
-            );
-
-            pollingRef.current = null;
-
-            setSubmitting(false);
-
-            setError(
-              job.error_message ||
-              'Product fetch failed.'
-            );
-          }
-        } catch (err) {
-          clearInterval(
-            pollingRef.current
-          );
-
-          pollingRef.current = null;
-
-          setSubmitting(false);
-
-          setError(
-            err.message ||
-            'Failed to check job status.'
-          );
-        }
-      },
-      2000
-    );
+  const handleStoreChange = (e) => {
+    setStoreId(e.target.value);
+    setError(null);
+    setSuccessMessage(null);
+    setCurrentJob(null);
   };
 
-  const handleFetchProducts = async (
-    e
-  ) => {
+  const handleFetchProducts = async (e) => {
     e.preventDefault();
 
-    if (
-      !storeId ||
-      !vendor.trim() ||
-      !outputTable.trim()
-    ) {
+    if (!storeId || !vendor.trim() || !outputTable.trim()) {
       setError(
         'Please select a store, and enter vendor and output table name.'
       );
@@ -172,57 +54,54 @@ export default function App() {
     setCurrentJob(null);
 
     try {
-      const res =
-        await triggerFetchProducts({
-          store_id: storeId,
-          vendor: vendor.trim(),
-          output_table_name:
-            outputTable.trim(),
-        });
-
-      setCurrentJob({
-        job_id: res.job_id,
-        status:
-          res.status || 'QUEUED',
-        store_id:
-          res.store_id || storeId,
-        vendor:
-          res.vendor ||
-          vendor.trim(),
-        output_table_name:
-          res.output_table_name ||
-          outputTable.trim(),
-        products_fetched:
-          res.products_fetched ?? 0,
-        error_message:
-          res.error_message || null,
+      const res = await triggerFetchProducts({
+        store_id: storeId,
+        vendor: vendor.trim(),
+        output_table_name: outputTable.trim(),
       });
 
-      startPolling(
-        res.job_id,
-        outputTable.trim()
-      );
-    } catch (err) {
-      setSubmitting(false);
+      const job = {
+        job_id: res.job_id,
+        status: res.status || 'COMPLETED',
+        store_id: res.store_id || storeId,
+        vendor: res.vendor || vendor.trim(),
+        output_table_name:
+          res.output_table_name || outputTable.trim(),
+        products_fetched: res.products_fetched ?? 0,
+        error_message: res.error_message || null,
+      };
 
-      setError(
-        err.message ||
-        'Product fetch failed.'
-      );
+      setCurrentJob(job);
+
+      if (job.status.toUpperCase() === 'COMPLETED') {
+        setSuccessMessage(
+          `Job completed successfully. ${
+            job.products_fetched || 0
+          } rows written to ${job.output_table_name}.`
+        );
+      }
+
+      if (job.status.toUpperCase() === 'FAILED') {
+        setError(
+          job.error_message ||
+            `No products found for vendor '${job.vendor}'.`
+        );
+      }
+    } catch (err) {
+      setError(err.message || 'Product fetch failed.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
     <div className="app-container">
       <header className="app-header">
-        <h1>
-          Shopify Product Fetch Dashboard
-        </h1>
+        <h1>Shopify Product Fetch Dashboard</h1>
 
         <p>
-          Select the store, enter the
-          vendor, and destination table
-          to fetch products.
+          Select the store, enter the vendor, and provide the
+          destination table.
         </p>
       </header>
 
@@ -239,9 +118,7 @@ export default function App() {
           </div>
         )}
 
-        <form
-          onSubmit={handleFetchProducts}
-        >
+        <form onSubmit={handleFetchProducts}>
           <div className="form-group">
             <label htmlFor="store-id">
               Store
@@ -251,11 +128,7 @@ export default function App() {
               id="store-id"
               className="form-control"
               value={storeId}
-              onChange={(e) =>
-                setStoreId(
-                  e.target.value
-                )
-              }
+              onChange={handleStoreChange}
               disabled={
                 submitting ||
                 loadingStores
@@ -288,13 +161,13 @@ export default function App() {
               type="text"
               className="form-control"
               value={vendor}
-              onChange={(e) =>
-                setVendor(
-                  e.target.value
-                )
-              }
-              disabled={submitting}
-              placeholder="e.g. Ashley"
+              onChange={(e) => {
+                setVendor(e.target.value);
+                setError(null);
+                setSuccessMessage(null);
+              }}
+              disabled={submitting || !storeId}
+              placeholder="Enter vendor name"
             />
           </div>
 
@@ -308,19 +181,19 @@ export default function App() {
               type="text"
               className="form-control"
               value={outputTable}
-              onChange={(e) =>
-                setOutputTable(
-                  e.target.value
-                )
-              }
+              onChange={(e) => {
+                setOutputTable(e.target.value);
+                setError(null);
+                setSuccessMessage(null);
+              }}
               disabled={submitting}
-              placeholder="e.g. ashley_sku_inventory"
+              placeholder="Enter destination table name"
             />
           </div>
 
           <FetchProductsButton
             submitting={submitting}
-            isPollingActive={submitting}
+            isPollingActive={false}
             disabled={
               !storeId ||
               !vendor.trim() ||
@@ -329,9 +202,7 @@ export default function App() {
           />
         </form>
 
-        <JobStatus
-          currentJob={currentJob}
-        />
+        <JobStatus currentJob={currentJob} />
       </main>
     </div>
   );
