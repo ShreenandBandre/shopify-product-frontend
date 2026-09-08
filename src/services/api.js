@@ -1,14 +1,11 @@
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || '';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
 async function handleResponse(response) {
   if (!response.ok) {
-    let errorMessage =
-      `HTTP Error: ${response.status}`;
+    let errorMessage = `HTTP Error: ${response.status}`;
 
     try {
-      const errBody =
-        await response.json();
+      const errBody = await response.json();
 
       errorMessage =
         errBody.message ||
@@ -23,9 +20,7 @@ async function handleResponse(response) {
   return response.json();
 }
 
-export async function triggerFetchProducts(
-  payload
-) {
+export async function triggerFetchProducts(payload) {
   const response = await fetch(
     `${API_BASE_URL}/fetch-products`,
     {
@@ -40,11 +35,9 @@ export async function triggerFetchProducts(
   return handleResponse(response);
 }
 
-export async function getJobStatus(jobId) {
+export async function getStores() {
   const response = await fetch(
-    `${API_BASE_URL}/jobs/${encodeURIComponent(
-      jobId
-    )}`
+    `${API_BASE_URL}/stores`
   );
 
   return handleResponse(response);
